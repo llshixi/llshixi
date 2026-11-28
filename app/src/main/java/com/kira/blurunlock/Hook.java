@@ -13,7 +13,6 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class Hook implements IXposedHookLoadPackage {
     private static final String TAG = "BlurUnlock";
     private static final String CLS_BLUR = "com.miui.systemui.util.MiBlurCompat";
-    private static final int FORCE_RADIUS = 4;
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp) {
@@ -34,8 +33,7 @@ public class Hook implements IXposedHookLoadPackage {
                 protected void beforeHookedMethod(MethodHookParam p) {
                     XposedBridge.log(TAG + ": compat radius called " + p.args[0]
                             + " view=" + (p.args[1] == null ? "null" : p.args[1].getClass().getName()));
-                    XposedBridge.log(TAG + ": compat stack:
-"
+                    XposedBridge.log(TAG + ": compat stack >>> "
                             + Log.getStackTraceString(new Throwable()));
                 }
 
@@ -43,9 +41,8 @@ public class Hook implements IXposedHookLoadPackage {
                 protected void afterHookedMethod(MethodHookParam p) {
                     Throwable t = p.getThrowable();
                     if (t != null) {
-                        XposedBridge.log(TAG + ": compat THREW: " + t);
-                        XposedBridge.log(TAG + ": compat threw stack:
-"
+                        XposedBridge.log(TAG + ": compat THREW >>> " + t);
+                        XposedBridge.log(TAG + ": threw stack >>> "
                                 + Log.getStackTraceString(t));
                     } else {
                         XposedBridge.log(TAG + ": compat returned normally");
