@@ -1,9 +1,10 @@
 package com.kira.blurunlock;
 
-import android.content.Context;
-import android.content.res.Configuration;
-import android.util.Log;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.SurfaceControl;
 import android.view.View;
+import java.lang.reflect.Method;
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
@@ -12,71 +13,98 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
 public class Hook implements IXposedHookLoadPackage {
     private static final String TAG = "BlurUnlock";
-    private static final String CLS_BLUR = "com.miui.systemui.util.MiBlurCompat";
+    private static final String CLS_SHADE = "com.android.systemui.shade.NotificationShadeWindowView";
+    private static final int FORCE_RADIUS = 4;
+
+    private static View sShadeView = null;
+    private static Handler sHandler = null;
+    private static int sAttempts = 0;
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp) {
         if (!"com.android.systemui".equals(lp.packageName)) return;
         XposedBridge.log(TAG + ": loaded in SystemUI");
         ClassLoader cl = lp.classLoader;
-        hookCompatRadiusDiagnose(cl);
-        hookBoolVerbose(cl, "getBackgroundBlurOpened", Context.class);
-        hookBoolVerbose(cl, "getBackgroundBlurOpened", Configuration.class);
-        hookBoolVerbose(cl, "getPassWindowBlurEnabledCompat", View.class);
+        hookShadeCtor(cl);
     }
 
-    private void hookCompatRadiusDiagnose(ClassLoader cl) {
+    private void hookShadeCtor(ClassLoader cl) {
         try {
-            XposedHelpers.findAndHookMethod(CLS_BLUR, cl, "setMiBackgroundBlurRadiusCompat",
-                    int.class, View.class, new XC_MethodHook() {
-                @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
-                    XposedBridge.log(TAG + ": compat radius called " + p.args[0]
-                            + " view=" + (p.args[1] == null ? "null" : p.args[1].getClass().getName()));
-                    XposedBridge.log(TAG + ": compat stack >>> "
-                            + Log.getStackTraceString(new Throwable()));
-                }
-
+            Class<?> c = XposedHelpers.findClass(CLS_SHADE, cl);
+            XposedBridge.hookAllConstructors(c, new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam p) {
-                    Throwable t = p.getThrowable();
-                    if (t != null) {
-                        XposedBridge.log(TAG + ": compat THREW >>> " + t);
-                        XposedBridge.log(TAG + ": threw stack >>> "
-                                + Log.getStackTraceString(t));
-                    } else {
-                        XposedBridge.log(TAG + ": compat returned normally");
+                    try {
+                        sShadeView = (View) p.thisObject;
+                        XposedBridge.log(TAG + ": captured shade view "
+                                + sShadeView.getClass().getName());
+                        if (sHandler == null) {
+                            sHandler = new Handler(Looper.getMainLooper());
+                        }
+                        sAttempts = 0;
+                        sHandler.postDelayed(new Runnable() {
+                            @Override
+                            public void run() {
+                                applyBlurToShade();
+                            }
+                        }, 1200);
+                    } catch (Throwable t) {
+                        XposedBridge.log(TAG + ": ctor hook body fail: " + t);
                     }
                 }
             });
-            XposedBridge.log(TAG + ": hooked setMiBackgroundBlurRadiusCompat (diagnose)");
+            XposedBridge.log(TAG + ": hooked constructors of " + CLS_SHADE);
         } catch (Throwable t) {
-            XposedBridge.log(TAG + ": hook compat radius fail: " + t);
+            XposedBridge.log(TAG + ": hook shade ctor fail: " + t);
         }
     }
 
-    private void hookBoolVerbose(ClassLoader cl, String name, Class<?> arg) {
+    private void applyBlurToShade() {
+        View v = sShadeView;
+        if (v == null) {
+            XposedBridge.log(TAG + ": applyBlur skip, shade view null");
+            return;
+        }
         try {
-            XposedHelpers.findAndHookMethod(CLS_BLUR, cl, name, arg, new XC_MethodHook() {
-                @Override
-                protected void afterHookedMethod(MethodHookParam p) {
-                    Object r = p.getResult();
-                    Throwable t = p.getThrowable();
-                    if (t != null) {
-                        XposedBridge.log(TAG + ": " + name + "(" + arg.getSimpleName()
-                                + ") THREW: " + t);
-                        return;
-                    }
-                    if (r instanceof Boolean && !((Boolean) r)) {
-                        p.setResult(true);
-                        XposedBridge.log(TAG + ": " + name + "(" + arg.getSimpleName()
-                                + ") false->true");
-                    }
-                }
-            });
-            XposedBridge.log(TAG + ": hooked " + name + "(" + arg.getSimpleName() + ")");
+            Object vri = XposedHelpers.callMethod(v, "getViewRootImpl");
+            if (vri == null) {
+                retry("viewRootImpl null");
+                return;
+            }
+            Object sc = XposedHelpers.callMethod(vri, "getSurfaceControl");
+            if (sc == null) {
+                retry("surfaceControl null");
+                return;
+            }
+            Class<?> scCls = Class.forName("android.view.SurfaceControl");
+            Class<?> txCls = Class.forName("android.view.SurfaceControl$Transaction");
+            Object tx = txCls.getConstructor().newInstance();
+            Method m = txCls.getDeclaredMethod("setBackgroundBlurRadius", scCls, int.class);
+            m.setAccessible(true);
+            Object ret = m.invoke(tx, sc, FORCE_RADIUS);
+            XposedBridge.log(TAG + ": setBackgroundBlurRadius(" + FORCE_RADIUS
+                    + ") returned " + ret);
+            Object applied = XposedHelpers.callMethod(tx, "apply");
+            XposedBridge.log(TAG + ": transaction.apply() -> " + applied);
         } catch (Throwable t) {
-            XposedBridge.log(TAG + ": hook " + name + " fail: " + t);
+            XposedBridge.log(TAG + ": applyBlur fail: " + t);
+        }
+    }
+
+    private void retry(String why) {
+        if (sAttempts >= 5) {
+            XposedBridge.log(TAG + ": give up, " + why);
+            return;
+        }
+        sAttempts++;
+        XposedBridge.log(TAG + ": retry " + sAttempts + " because " + why);
+        if (sHandler != null) {
+            sHandler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    applyBlurToShade();
+                }
+            }, 800);
         }
     }
 }
