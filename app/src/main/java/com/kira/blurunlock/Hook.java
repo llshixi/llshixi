@@ -14,7 +14,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class Hook implements IXposedHookLoadPackage {
     private static final String TAG = "BlurUnlock";
     private static final String CLS_SHADE = "com.android.systemui.shade.NotificationShadeWindowView";
-    private static final int FORCE_RADIUS = 20;
+    private static final int DEFAULT_RADIUS = 10;
     private static final int FORCE_SELF_BLUR = 40;
     private static View sShadeView = null;
     private static Handler sHandler = null;
@@ -50,6 +50,24 @@ public class Hook implements IXposedHookLoadPackage {
         } catch (Throwable t) { return "?"; }
     }
 
+    private static Method sGetInt = null;
+
+    private static int radius() {
+        try {
+            if (sGetInt == null) {
+                Class<?> sp = Class.forName("android.os.SystemProperties");
+                sGetInt = sp.getMethod("getInt", String.class, int.class);
+            }
+            Object v = sGetInt.invoke(null, "persist.sys.kira.blur", DEFAULT_RADIUS);
+            int r = (Integer) v;
+            if (r < 0) r = 0;
+            if (r > 200) r = 200;
+            return r;
+        } catch (Throwable t) {
+            return DEFAULT_RADIUS;
+        }
+    }
+
     private void hookTransaction(ClassLoader cl) {
         try {
             Class<?> txCls = XposedHelpers.findClass("android.view.SurfaceControl$Transaction", cl);
@@ -59,9 +77,9 @@ public class Hook implements IXposedHookLoadPackage {
                     if (p.args != null && p.args.length == 2 && p.args[1] instanceof Integer) {
                         int old = (Integer) p.args[1];
                         if (old == 0) {
-                            p.args[1] = FORCE_RADIUS;
+                            p.args[1] = radius();
                             if (sZeroHits++ < 3) {
-                                XposedBridge.log(TAG + ": TX.setBackgroundBlurRadius 0->" + FORCE_RADIUS
+                                XposedBridge.log(TAG + ": TX.setBackgroundBlurRadius 0->" + radius()
                                         + " caller=" + shortStack());
                             }
                         } else if (sNonZero++ < 5) {
@@ -171,7 +189,7 @@ public class Hook implements IXposedHookLoadPackage {
             Object tx = txCls.getConstructor().newInstance();
             Method m = txCls.getDeclaredMethod("setBackgroundBlurRadius", scCls, int.class);
             m.setAccessible(true);
-            m.invoke(tx, sc, FORCE_RADIUS);
+            m.invoke(tx, sc, radius());
             XposedHelpers.callMethod(tx, "apply");
             sApplied++;
             if (sApplied <= 4) {
