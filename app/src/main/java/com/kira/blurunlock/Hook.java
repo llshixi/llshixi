@@ -4,6 +4,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 import java.lang.reflect.Method;
+import java.util.Arrays;
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
@@ -13,11 +14,8 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class Hook implements IXposedHookLoadPackage {
     private static final String TAG = "BlurUnlock";
     private static final String CLS_SHADE = "com.android.systemui.shade.NotificationShadeWindowView";
-    private static final String CLS_GLASS = "com.miui.systemui.util.MiGlassCompat";
-    private static final String CLS_BLUR = "com.miui.systemui.util.MiBlurCompat";
-
     private static final int FORCE_RADIUS = 20;
-    private static final int FORCE_MATERIAL = 1;
+    private static final int FORCE_SELF_BLUR = 20;
 
     private static View sShadeView = null;
     private static Handler sHandler = null;
@@ -29,8 +27,7 @@ public class Hook implements IXposedHookLoadPackage {
         XposedBridge.log(TAG + ": loaded in SystemUI");
         ClassLoader cl = lp.classLoader;
         hookShadeCtor(cl);
-        hookGlassCompat(cl);
-        hookMaterial(cl);
+        hookSelfBlur(cl);
     }
 
     private void hookShadeCtor(ClassLoader cl) {
@@ -90,52 +87,38 @@ public class Hook implements IXposedHookLoadPackage {
         }
     }
 
-    private void hookGlassCompat(ClassLoader cl) {
+    private void hookSelfBlur(ClassLoader cl) {
         try {
-            XposedBridge.hookAllMethods(XposedHelpers.findClass(CLS_GLASS, cl),
-                    "setMiGlassCompat", new XC_MethodHook() {
+            Class<?> v = XposedHelpers.findClass("android.view.View", cl);
+            XposedBridge.hookAllMethods(v, "setSelfBlur", new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam p) {
-                    XposedBridge.log(TAG + ": setMiGlassCompat called, args=" + p.args.length
-                            + (p.args.length > 1 && p.args[1] != null
-                               ? " params=" + java.util.Arrays.toString((float[]) p.args[1]) : ""));
-                }
-            });
-            XposedBridge.log(TAG + ": hooked setMiGlassCompat");
-        } catch (Throwable t) {
-            XposedBridge.log(TAG + ": hook glass fail: " + t);
-        }
-        try {
-            XposedBridge.hookAllMethods(XposedHelpers.findClass(CLS_GLASS, cl),
-                    "setMiGlassBlurRadius", new XC_MethodHook() {
-                @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
-                    XposedBridge.log(TAG + ": setMiGlassBlurRadius called "
-                            + java.util.Arrays.toString(p.args));
-                }
-            });
-            XposedBridge.log(TAG + ": hooked setMiGlassBlurRadius");
-        } catch (Throwable t) {
-            XposedBridge.log(TAG + ": hook glass radius fail: " + t);
-        }
-    }
-
-    private void hookMaterial(ClassLoader cl) {
-        try {
-            XposedBridge.hookAllMethods(XposedHelpers.findClass(CLS_GLASS, cl),
-                    "setMiViewMaterialTypeCompat", new XC_MethodHook() {
-                @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
-                    XposedBridge.log(TAG + ": setMiViewMaterialType " + p.args[0]);
-                    if (p.args[0] instanceof Integer && (Integer) p.args[0] <= 0) {
-                        p.args[0] = FORCE_MATERIAL;
-                        XposedBridge.log(TAG + ": material 0->" + FORCE_MATERIAL);
+                    XposedBridge.log(TAG + ": View.setSelfBlur " + Arrays.toString(p.args)
+                            + " cls=" + p.thisObject.getClass().getSimpleName());
+                    if (p.args.length > 0 && p.args[0] instanceof Integer) {
+                        int r = (Integer) p.args[0];
+                        if (r <= 2) {
+                            p.args[0] = FORCE_SELF_BLUR;
+                            XposedBridge.log(TAG + ": selfBlur " + r + "->" + FORCE_SELF_BLUR);
+                        }
                     }
                 }
             });
-            XposedBridge.log(TAG + ": hooked setMiViewMaterialTypeCompat");
+            XposedBridge.log(TAG + ": hooked View.setSelfBlur");
         } catch (Throwable t) {
-            XposedBridge.log(TAG + ": hook material fail: " + t);
+            XposedBridge.log(TAG + ": hook View.setSelfBlur fail: " + t);
+        }
+        try {
+            Class<?> rn = XposedHelpers.findClass("android.view.RenderNode", cl);
+            XposedBridge.hookAllMethods(rn, "setSelfBlur", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam p) {
+                    XposedBridge.log(TAG + ": RenderNode.setSelfBlur " + Arrays.toString(p.args));
+                }
+            });
+            XposedBridge.log(TAG + ": hooked RenderNode.setSelfBlur");
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": hook RenderNode.setSelfBlur fail: " + t);
         }
     }
 }
