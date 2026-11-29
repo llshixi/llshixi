@@ -118,6 +118,13 @@ public class Hook implements IXposedHookLoadPackage {
         }
     }
 
+    private final Runnable sTick = new Runnable() {
+        public void run() {
+            applyBlurToShade("tick");
+            if (sHandler != null) sHandler.postDelayed(this, 2000);
+        }
+    };
+
     private void hookShadeCtor(ClassLoader cl) {
         try {
             Class<?> c = XposedHelpers.findClass(CLS_SHADE, cl);
@@ -129,11 +136,7 @@ public class Hook implements IXposedHookLoadPackage {
                         XposedBridge.log(TAG + ": captured shade view hash=" + sShadeView.hashCode());
                         if (sHandler == null) sHandler = new Handler(Looper.getMainLooper());
                         sApplied = 0;
-                        for (int i = 1; i <= 20; i++) {
-                            sHandler.postDelayed(new Runnable() {
-                                public void run() { applyBlurToShade("tick"); }
-                            }, 1000L * i);
-                        }
+                        sHandler.postDelayed(sTick, 800);
                         hookRenderNode(sShadeView);
                     } catch (Throwable t) {
                         XposedBridge.log(TAG + ": ctor hook fail: " + t);
