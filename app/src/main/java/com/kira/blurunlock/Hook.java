@@ -14,7 +14,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class Hook implements IXposedHookLoadPackage {
     private static final String TAG = "BlurUnlock";
     private static final String CLS_SHADE = "com.android.systemui.shade.NotificationShadeWindowView";
-    private static final int FORCE_RADIUS = 40;
+    private static final int FORCE_RADIUS = 20;
     private static final int FORCE_SELF_BLUR = 40;
     private static View sShadeView = null;
     private static Handler sHandler = null;
@@ -236,10 +236,6 @@ public class Hook implements IXposedHookLoadPackage {
                     protected void beforeHookedMethod(MethodHookParam p) {
                         XposedBridge.log(TAG + ": View.setSelfBlurRadius " + Arrays.toString(p.args)
                                 + " cls=" + p.thisObject.getClass().getName());
-                        if (p.args != null && p.args.length >= 1 && p.args[0] instanceof Integer) {
-                            int old = (Integer) p.args[0];
-                            if (old < FORCE_SELF_BLUR) p.args[0] = FORCE_SELF_BLUR;
-                        }
                     }
                 });
                 XposedBridge.log(TAG + ": hooked View.setSelfBlurRadius");
