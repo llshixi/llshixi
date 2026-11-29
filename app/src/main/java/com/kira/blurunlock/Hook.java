@@ -22,6 +22,7 @@ public class Hook implements IXposedHookLoadPackage {
     private static int sZeroHits = 0;
     private static int sNonZero = 0;
     private static int sRegionHits = 0;
+    private static int sGlassHits = 0;
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp) {
@@ -33,6 +34,7 @@ public class Hook implements IXposedHookLoadPackage {
         hookShadeRadiusMethod(cl);
         hookSelfBlur(cl);
         hookMiBlurCompat(cl);
+        hookMiGlass(cl);
     }
 
     private static String shortStack() {
@@ -265,6 +267,66 @@ public class Hook implements IXposedHookLoadPackage {
             }
         } catch (Throwable t) {
             XposedBridge.log(TAG + ": hookSelfBlur fail: " + t);
+        }
+    }
+
+    private void hookMiGlass(ClassLoader cl) {
+        try {
+            Class<?> c = Class.forName("com.miui.systemui.util.MiGlassCompat", false, cl);
+            XposedBridge.log(TAG + ": MiGlassCompat found");
+            try {
+                XposedBridge.hookAllMethods(c, "isMiGlassEffectEnable", new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam p) {
+                        if (sGlassHits++ < 5) {
+                            XposedBridge.log(TAG + ": isMiGlassEffectEnable -> " + p.getResult());
+                        }
+                        p.setResult(Boolean.TRUE);
+                    }
+                });
+                XposedBridge.log(TAG + ": hooked isMiGlassEffectEnable (forced true)");
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + ": isMiGlassEffectEnable miss: " + t);
+            }
+            try {
+                XposedBridge.hookAllMethods(c, "setMiGlassEffectEnable", new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam p) {
+                        XposedBridge.log(TAG + ": setMiGlassEffectEnable " + Arrays.toString(p.args));
+                    }
+                });
+                XposedBridge.log(TAG + ": hooked setMiGlassEffectEnable");
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + ": setMiGlassEffectEnable miss: " + t);
+            }
+            String[] names = {"setMiGlassCompat", "setMiGlassBlurRadius", "setMiGlassSdfMaxSizeCompat", "setMiGlassClip", "setMiViewMaterialTypeCompat"};
+            for (final String n : names) {
+                try {
+                    XposedBridge.hookAllMethods(c, n, new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam p) {
+                            StringBuilder sb = new StringBuilder();
+                            if (p.args != null) {
+                                for (int i = 0; i < p.args.length && i < 6; i++) {
+                                    Object o = p.args[i];
+                                    if (o instanceof float[]) {
+                                        sb.append("[floats:").append(((float[]) o).length).append("] ");
+                                    } else {
+                                        sb.append(String.valueOf(o)).append(' ');
+                                    }
+                                }
+                            }
+                            String who = (p.thisObject == null) ? "static" : p.thisObject.getClass().getName();
+                            XposedBridge.log(TAG + ": MG." + n + " this=" + who + " args=" + sb);
+                        }
+                    });
+                    XposedBridge.log(TAG + ": hooked " + n);
+                } catch (Throwable t) {
+                    XposedBridge.log(TAG + ": " + n + " miss: " + t);
+                }
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": MiGlassCompat not found: " + t);
         }
     }
 
